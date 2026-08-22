@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+creds.toml
+monitor.log
+sync.log
+
+*.egg-info/

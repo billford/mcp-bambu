@@ -1,0 +1,55 @@
+# Alert routing rules. Data-driven on purpose: edit this file and the change
+# takes effect on the next event - the monitor re-reads it every time, no
+# restart. Same idea as the Wazuh alert-whitelist on misfit.
+#
+# A malformed or missing file FAILS OPEN: everything alerts at its default
+# priority rather than going silent. On this fleet, quiet has meant broken.
+#
+# Priorities are ntfy's: min, low, default, high, urgent.
+
+[defaults]
+hms          = "high"     # any HMS fault code not matched below
+print_error  = "high"
+failed       = "urgent"
+paused       = "high"
+finished     = "default"
+stale        = "high"     # telemetry went silent
+
+# ---------------------------------------------------------------- overrides
+#
+# Match on an HMS code prefix - the four groups go from general to specific, so
+# a prefix matches a whole family of related faults. As the nomenclature gets
+# more familiar, add entries here rather than editing Python.
+#
+#   priority = ntfy priority, or "mute" to record the event without paging
+#   note     = shown in the notification body, for context you'd otherwise
+#              have to go look up
+
+[[hms_rules]]
+prefix   = "HMS_0300_3100"
+priority = "high"
+note     = "Part cooling fan (on the toolhead). If it visibly spins, suspect a loose connector before buying a fan - that was the fault on the P1S in Aug 2026."
+
+[[hms_rules]]
+prefix   = "HMS_0300_0400"
+priority = "high"
+note     = "Cooling fan family. Firmware 01.09 had a known false-positive bug here; check the firmware version before opening anything up."
+
+# Seen in the wild 2026-08-10 as 0C00-8042: the AI spaghetti detector, not
+# AMS as originally guessed here. Left urgent - a detached part being dragged
+# around ruins the print and can weld filament to the toolhead.
+[[hms_rules]]
+prefix   = "HMS_0C00_8042"
+priority = "urgent"
+note     = "AI spaghetti detection. Something has come loose - check for a detached part or support before resuming. Resuming over real spaghetti usually makes it worse."
+
+# Example of muting a known-benign nuisance. Every mute should say why and,
+# ideally, when to revisit it - an assumption that never gets re-examined is
+# how a fleet goes blind.
+#
+# [[hms_rules]]
+# prefix   = "HMS_0500_0100"
+# priority = "mute"
+# note     = "Nuisance during bed levelling; harmless."
+# added    = "2026-08-09"
+# expires  = "2026-11-01"

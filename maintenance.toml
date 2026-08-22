@@ -1,0 +1,57 @@
+# Usage-based maintenance intervals.
+#
+# Edit these freely - they are read fresh each time, no restart needed. Hours
+# are actual print hours counted by the monitor, not wall-clock.
+#
+# Bambu's own guidance is calendar-based (monthly / quarterly). These are
+# rough hour equivalents assuming moderate use; adjust once you know how many
+# hours a month each machine really does.
+#
+# `printers` limits a task to specific machines. Omit it for both.
+
+[[task]]
+name        = "Clean X-axis carbon rods"
+every_hours = 60
+note        = "IPA only, never grease. Run the toolhead the full length while wet."
+
+[[task]]
+name        = "Inspect belts and Y/Z rods"
+every_hours = 60
+note        = "Looking for grit, fraying and slack. Keep oil off the belts."
+
+[[task]]
+name        = "Clean camera lens"
+every_hours = 60
+note        = "A smeared lens makes the AI monitor useless and the timelapse worse."
+
+[[task]]
+name        = "Check fans and fan connectors"
+every_hours = 60
+note        = "A partly-seated plug spins fine and still reports a fault. This shipped loose on the P1S."
+
+[[task]]
+name        = "Inspect nozzle for wear or clogs"
+every_hours = 80
+note        = "Abrasive filaments chew brass fast."
+
+[[task]]
+name        = "Grease Z lead screws"
+every_hours = 200
+note        = "Grease on lead screws. Never on the carbon rods."
+
+[[task]]
+name        = "Oil Y and Z linear rods"
+every_hours = 200
+note        = "Oil on rods, grease on screws - never swapped. Wipe with alcohol first."
+
+[[task]]
+name        = "Left nozzle assembly lifting rail"
+every_hours = 200
+printers    = ["H2D"]
+note        = "Pull the front nozzle assembly and dual-extruder guide, clear debris, lube both sides."
+
+[[task]]
+name        = "All three rod and screw sets"
+every_hours = 200
+printers    = ["H2D"]
+note        = "The H2D has three, not one - left, right and inner."

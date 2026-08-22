@@ -229,19 +229,39 @@ class Watcher:
         name = self.spec.name
 
         if "hms" in p:
-            codes = [hms_code(e) for e in (p["hms"] or [])]
-            current = [c for c, _ in codes]
-            previous = self.state.get("hms", [])
+            # Track each fault's OWN timestamp, not just whether the code is
+            # present. Some faults fire at print start during resonance
+            # calibration and auto-dismiss from the display: the code stays in
+            # the array but gets a fresh timestamp each job. Keyed on the code
+            # alone, the monitor saw "already known" and stayed silent while a
+            # belt-tension fault recurred on every single print. De-duplicating
+            # a RECURRING fault into silence is exactly the failure this is
+            # supposed to prevent.
+            current = {}
+            urls = {}
+            for e in (p["hms"] or []):
+                code, url = hms_code(e)
+                current[code] = e.get("timestamp", 0)
+                urls[code] = url
 
-            for code, url in codes:
-                if code in previous:
-                    continue
+            previous = self.state.get("hms", {})
+            if isinstance(previous, list):        # pre-timestamp state file
+                previous = {c: None for c in previous}
+
+            for code, ts in current.items():
+                seen = previous.get(code, "absent")
+                if seen != "absent" and seen == ts:
+                    continue                      # same fault, same firing
+                again = seen != "absent"
                 priority, note = self.rules.for_hms(code)
-                self.event("hms_raised", code=code, url=url, priority=priority)
-                body = f"Fault raised on {name}."
+                self.event("hms_raised", code=code, url=urls[code],
+                           priority=priority, repeat=again, hms_ts=ts)
+                body = (f"Fault raised AGAIN on {name} - it recurred rather "
+                        "than persisting, so the display may show nothing."
+                        if again else f"Fault raised on {name}.")
                 if note:
                     body += f"\n\n{note}"
-                body += f"\n\n{url}"
+                body += f"\n\n{urls[code]}"
                 self.notify.send(f"{name}: {code}", body,
                                  priority=priority, tags="warning")
 

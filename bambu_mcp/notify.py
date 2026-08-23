@@ -9,6 +9,7 @@ Two lessons from the rest of the fleet are baked in here:
 """
 
 import base64
+import pathlib
 import logging
 import urllib.error
 import urllib.request
@@ -68,6 +69,46 @@ class Rules:
 class Notifier:
     def __init__(self, cfg):
         self.cfg = cfg
+
+    def send_file(self, title: str, body: str, path, priority: str = "default",
+                  tags: str = "") -> bool:
+        """Send a notification with an image attached.
+
+        ntfy takes the file as the request body and the text in a header, which
+        is the opposite of send(). Worth the extra method: a completion alert
+        that carries a picture of the plate is the difference between "the
+        printer says it finished" and knowing that it did.
+        """
+        if priority == "mute" or not self.cfg.enabled:
+            logger.info("[not sent] %s: %s", title, body)
+            return True
+        try:
+            data = pathlib.Path(path).read_bytes()
+        except OSError as e:
+            logger.warning("attachment unreadable (%s): %s", path, e)
+            return self.send(title, body, priority, tags)
+
+        req = urllib.request.Request(self.cfg.url, data=data, method="PUT")
+        req.add_header("Title", title)
+        req.add_header("Message", body.replace("\n", " "))
+        req.add_header("Filename", pathlib.Path(path).name)
+        req.add_header("Priority", priority)
+        if tags:
+            req.add_header("Tags", tags)
+        if self.cfg.user:
+            token = base64.b64encode(
+                f"{self.cfg.user}:{self.cfg.password}".encode()).decode()
+            req.add_header("Authorization", f"Basic {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if r.status // 100 != 2:
+                    logger.error("NTFY DELIVERY FAILED status=%s title=%r",
+                                 r.status, title)
+                    return False
+                return True
+        except Exception as e:
+            logger.error("NTFY DELIVERY FAILED %s: %s", type(e).__name__, e)
+        return False
 
     def send(self, title: str, body: str, priority: str = "default",
              tags: str = "") -> bool:

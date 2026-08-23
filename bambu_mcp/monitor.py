@@ -10,11 +10,13 @@ Run:  python -m bambu_mcp.monitor
 
 import json
 import logging
+import shutil
 import ssl
 import sys
+import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
@@ -207,6 +209,63 @@ class Watcher:
         except Exception as e:
             logger.warning("%s: diagnosis failed: %s", self.spec.name, e)
 
+    def verify_finish(self, job: str):
+        """Attach the last timelapse frame to the completion notification.
+
+        Pulled straight off the printer rather than waiting for the hourly NAS
+        sync, because the useful moment is now. If no recent timelapse exists,
+        that is itself worth reporting - recording had been silently OFF on the
+        P1S for eight days and nothing said so.
+        """
+        title = f"{self.spec.name}: print finished"
+        body = job or "Job complete."
+        prio = self.rules.for_kind("finished", "default")
+        tmp = None
+        try:
+            from . import frames
+            printer = BambuPrinter(self.spec)
+            vids = [f for f in printer.list_dir("/timelapse")
+                    if f.get("name", "").lower().endswith(".avi")]
+            newest = max(vids, key=lambda f: f["name"]) if vids else None
+
+            age_ok = False
+            if newest:
+                # names look like video_2026-08-23_04-31-58.avi
+                stamp = newest["name"][6:25].replace("_", " ")
+                try:
+                    when = datetime.strptime(stamp, "%Y-%m-%d %H-%M-%S")
+                    age_ok = (datetime.now() - when) < timedelta(hours=2)
+                except ValueError:
+                    age_ok = False
+
+            if not age_ok:
+                self.event("finish_unverified", job=job,
+                           reason="no recent timelapse on the printer")
+                self.notify.send(
+                    title,
+                    f"{body}\n\nUNVERIFIED - no timelapse was recorded, so "
+                    "there is no picture of the plate. Turn timelapse on in "
+                    "the slicer; the printer will report FINISH even when the "
+                    "result is a bird's nest.",
+                    priority=prio, tags="warning")
+                return
+
+            tmp = Path(tempfile.mkdtemp(prefix="finish-"))
+            local = tmp / newest["name"]
+            printer.download(f"/timelapse/{newest['name']}", local)
+            shots = frames.extract(local, tmp, count=1, last_only=True)
+            self.event("finish_verified", job=job, frame=shots[0].name)
+            self.notify.send_file(title, body, shots[0], priority=prio,
+                                  tags="white_check_mark")
+        except Exception as e:
+            logger.warning("%s: finish verification failed: %s",
+                           self.spec.name, e)
+            self.notify.send(title, f"{body}\n\n(could not fetch a frame: {e})",
+                             priority=prio, tags="white_check_mark")
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+
     def _propose_fix(self, d: dict):
         """Search for a parameter change that measurably lints better."""
         try:
@@ -314,11 +373,15 @@ class Watcher:
                 self.state["run_started"] = time.time()
                 changed = True
             elif gs == "FINISH" and prev == "RUNNING":
-                self.notify.send(f"{name}: print finished", job or "Job complete.",
-                                 priority=self.rules.for_kind("finished", "default"),
-                                 tags="white_check_mark")
                 self.charge_filament(job, p)
                 self.clock_maintenance()
+                # FINISH is the printer's opinion, not evidence. The P1S ran a
+                # six-hour job to completion while extruding into a bird's nest
+                # and reported success; anything built on gcode_state alone
+                # relays that as good news. So the completion alert now carries
+                # a picture of the plate, or says plainly that it could not.
+                threading.Thread(target=self.verify_finish, args=(job,),
+                                 daemon=True).start()
             self.state["gcode_state"] = gs
             changed = True
 

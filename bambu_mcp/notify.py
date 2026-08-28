@@ -12,6 +12,7 @@ import base64
 import pathlib
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 
 try:
@@ -67,8 +68,22 @@ class Rules:
 
 
 class Notifier:
+    # urlopen will happily honour file:// and custom schemes. The ntfy
+    # URL comes out of config.toml, so pin it to real HTTP here rather
+    # than trusting whatever the file said.
+    ALLOWED_SCHEMES = ("http", "https")
+
     def __init__(self, cfg):
         self.cfg = cfg
+
+    def _request(self, **kw) -> urllib.request.Request:
+        url = self.cfg.url
+        scheme = urllib.parse.urlparse(url).scheme.lower()
+        if scheme not in self.ALLOWED_SCHEMES:
+            raise ValueError(
+                f"ntfy server must be http or https, "
+                f"got {scheme or 'no'} scheme: {url!r}")
+        return urllib.request.Request(url, **kw)
 
     def send_file(self, title: str, body: str, path, priority: str = "default",
                   tags: str = "") -> bool:
@@ -88,7 +103,7 @@ class Notifier:
             logger.warning("attachment unreadable (%s): %s", path, e)
             return self.send(title, body, priority, tags)
 
-        req = urllib.request.Request(self.cfg.url, data=data, method="PUT")
+        req = self._request(data=data, method="PUT")
         req.add_header("Title", title)
         req.add_header("Message", body.replace("\n", " "))
         req.add_header("Filename", pathlib.Path(path).name)
@@ -100,7 +115,9 @@ class Notifier:
                 f"{self.cfg.user}:{self.cfg.password}".encode()).decode()
             req.add_header("Authorization", f"Basic {token}")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            # nosec B310 - req comes from _request(), which pins the
+            # scheme to http/https. bandit cannot see that guard.
+            with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310
                 if r.status // 100 != 2:
                     logger.error("NTFY DELIVERY FAILED status=%s title=%r",
                                  r.status, title)
@@ -119,7 +136,7 @@ class Notifier:
             logger.info("[ntfy disabled] %s: %s", title, body)
             return True
 
-        req = urllib.request.Request(self.cfg.url, data=body.encode())
+        req = self._request(data=body.encode())
         req.add_header("Title", title)
         req.add_header("Priority", priority)
         if tags:
@@ -130,7 +147,9 @@ class Notifier:
             req.add_header("Authorization", f"Basic {token}")
 
         try:
-            with urllib.request.urlopen(req, timeout=15) as r:
+            # nosec B310 - req comes from _request(), which pins the
+            # scheme to http/https. bandit cannot see that guard.
+            with urllib.request.urlopen(req, timeout=15) as r:  # nosec B310
                 if r.status // 100 != 2:
                     logger.error("NTFY DELIVERY FAILED status=%s title=%r",
                                  r.status, title)

@@ -1,5 +1,8 @@
 """Filament ledger logic - pure functions, no printer needed."""
 
+import io
+import zipfile
+
 from bambu_mcp import filament as fl
 
 
@@ -17,7 +20,6 @@ def report_with(*units):
 
 
 def test_slice_info_parsing():
-    import io, zipfile
     xml = b"""<?xml version="1.0"?><config><plate>
       <metadata key="weight" value="8.01"/>
       <filament id="1" type="PLA" color="#00AE42FF" used_m="2.44" used_g="7.40"/>
@@ -54,7 +56,7 @@ def test_unknown_colour_is_skipped_not_misattributed():
     info = {"total_g": 7.4, "filaments": [
         {"id": "1", "type": "PLA", "color": "00AE42FF", "used_g": 7.4}]}
     charged = fl.apply_job(led, info, trays)
-    assert charged == []
+    assert not charged
     assert led["slots"]["A1"]["used_g"] == 0
 
 
@@ -111,7 +113,7 @@ def test_resyncing_two_units_does_not_report_a_phantom_swap():
     fl.sync_slots(led, trays)
     led["slots"]["A1"]["used_g"] = 250.0
 
-    assert fl.sync_slots(led, trays) == []          # nothing physically changed
+    assert not fl.sync_slots(led, trays)          # nothing physically changed
     assert led["slots"]["A1"]["used_g"] == 250.0    # and the count survived
 
 

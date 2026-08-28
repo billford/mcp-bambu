@@ -60,7 +60,8 @@ def render(scad: Path, out: Path, params: dict, timeout: int = 900) -> None:
     for k, v in params.items():
         cmd += ["-D", f"{k}={_fmt(v)}"]
     cmd += ["-o", str(out), str(scad)]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                       check=False)
     if p.returncode != 0 or not out.exists():
         raise RuntimeError(f"openscad failed: {p.stderr.strip()[:400]}")
 

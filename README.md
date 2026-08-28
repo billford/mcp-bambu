@@ -63,8 +63,22 @@ fail *quiet*: a missed reminder is an inconvenience, a missed fault is not.
 ```sh
 python -m bambu_mcp.monitor          # foreground; run under launchd in anger
 python -m bambu_mcp.server           # registered as an MCP server in Claude Code
-pytest tests/
 ```
+
+## Checks
+
+```sh
+pip install -e ".[dev]"
+pytest tests/                        # 105 tests, no hardware needed
+pylint bambu_mcp tests               # 10.00/10
+bandit -c pyproject.toml -r .        # 0 issues
+```
+
+Both linters are configured in `pyproject.toml`, and every disabled check
+carries the reason it is disabled. Nothing is silenced to raise a score: the
+subprocess warnings are accepted because the calls pass argument *lists* and
+never touch a shell, and the two `# nosec B310` markers point at the scheme
+guard in `Notifier._request()` that bandit cannot see from the call site.
 
 ## Findings that cost real time — do not re-derive them
 
@@ -159,3 +173,7 @@ Studio cache paths; the rest is plain Python over MQTT and FTPS.
 This is personal tooling for one small fleet, published because the findings
 above were expensive to arrive at and are hard to find written down anywhere
 else. It is not a product and carries no support promise.
+
+## License
+
+MIT - see [LICENSE](LICENSE).

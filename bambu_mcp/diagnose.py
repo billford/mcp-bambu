@@ -15,7 +15,6 @@ geometry is not touched.
 
 import importlib.util
 import logging
-import math
 from pathlib import Path
 
 from . import manifest

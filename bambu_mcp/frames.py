@@ -33,7 +33,7 @@ def frame_count(video: Path) -> int:
         [FFPROBE, "-v", "error", "-count_frames", "-select_streams", "v:0",
          "-show_entries", "stream=nb_read_frames", "-of",
          "default=nokey=1:noprint_wrappers=1", str(video)],
-        capture_output=True, text=True, timeout=120)
+        capture_output=True, text=True, timeout=120, check=False)
     try:
         return int(r.stdout.strip())
     except ValueError:
@@ -66,7 +66,7 @@ def extract(video: Path, out_dir: Path, count: int = 6,
              "-i", str(video),
              "-vf", f"select=eq(n\\,{f})", "-vsync", "0",
              "-frames:v", "1", str(dst)],
-            capture_output=True, text=True, timeout=180)
+            capture_output=True, text=True, timeout=180, check=False)
         if dst.exists() and dst.stat().st_size > 0:
             written.append(dst)
         else:

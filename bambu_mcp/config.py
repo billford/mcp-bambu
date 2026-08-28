@@ -106,7 +106,7 @@ def load_config(config_path: Path | None = None) -> BambuConfig:
         config_path = HERE / "config.toml"
     if not config_path.exists():
         return cfg
-    cfg._root = config_path.parent
+    cfg._root = config_path.parent   # pylint: disable=protected-access
 
     with open(config_path, "rb") as f:
         data = tomllib.load(f)
@@ -130,7 +130,7 @@ def load_config(config_path: Path | None = None) -> BambuConfig:
 
     creds_path = Path(server.get("creds_file", "creds.toml")).expanduser()
     if not creds_path.is_absolute():
-        creds_path = cfg._root / creds_path
+        creds_path = cfg._root / creds_path  # pylint: disable=protected-access
     creds = {}
     if creds_path.exists():
         with open(creds_path, "rb") as f:
@@ -161,3 +161,19 @@ def load_config(config_path: Path | None = None) -> BambuConfig:
                                else next(iter(cfg.printers)))
 
     return cfg
+
+
+def setup_logging(cfg, fmt: str | None = None) -> None:
+    """Stderr logging at the level config asked for.
+
+    Shared because all three entry points - monitor, sync, push - want the
+    identical handler, and three copies drifting apart is how one of them
+    quietly stops honouring log_level.
+    """
+    import logging
+    import sys
+    logging.basicConfig(
+        level=getattr(logging, cfg.log_level.upper(), logging.INFO),
+        format=fmt or "%(asctime)s - %(levelname)s - %(message)s",
+        handlers=[logging.StreamHandler(sys.stderr)],
+    )

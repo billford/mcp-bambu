@@ -17,7 +17,7 @@ import logging
 import sys
 from pathlib import Path
 
-from .config import load_config
+from .config import load_config, setup_logging
 from .printer import BambuPrinter, PrinterError
 
 logger = logging.getLogger(__name__)
@@ -69,8 +69,7 @@ def main() -> int:
     args = ap.parse_args()
 
     cfg = load_config()
-    logging.basicConfig(level=logging.INFO, format="%(message)s",
-                        handlers=[logging.StreamHandler(sys.stderr)])
+    setup_logging(cfg, fmt="%(message)s")
 
     queue = Path(args.queue).expanduser() if args.queue else cfg.queue_path()
     if not queue.is_dir():

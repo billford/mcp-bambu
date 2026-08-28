@@ -20,10 +20,11 @@ import io
 import json
 import logging
 import re
-import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+import defusedxml.ElementTree as ET
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +248,8 @@ def find_job_file(printer, job_name: str) -> str | None:
     for folder in ("cache", "model", "/"):
         try:
             entries = printer.list_dir(folder)
-        except Exception:
+        except Exception as e:                 # any folder may be absent
+            logger.debug("cannot list %s: %s", folder, e)
             continue
         for e in entries:
             if e["dir"] or not e["name"].lower().endswith(".3mf"):

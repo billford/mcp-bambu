@@ -20,16 +20,70 @@ dependencies = [
     # that this server and sdr-mcp are both written against.
     "mcp>=1.28,<2",
     "paho-mqtt>=2.0",
+    # A .3mf can come from anywhere - MakerWorld, a forum, a friend - so
+    # its embedded XML is untrusted input. stdlib ElementTree will happily
+    # process entity-expansion attacks; defusedxml refuses them.
+    "defusedxml>=0.7",
 ]
 # No FTP library: the printer uses implicit FTPS with a self-signed cert and
 # no REST support, which most Python FTP clients handle badly. printer.py
 # shells out to curl instead - same approach as sdr-mcp's hardware.py.
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=4.0"]
+dev = ["pytest>=8.0", "pytest-cov>=4.0", "pylint>=3.0", "bandit>=1.7"]
 
 [project.scripts]
 bambu-mcp = "bambu_mcp.server:run"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.pylint.main]
+# tests/ is linted too, but held to the checks that catch bugs rather than
+# the ones that enforce prose.
+ignore-paths = []
+
+[tool.pylint."messages control"]
+# Every entry here is a deliberate choice, not a score-chasing silence.
+disable = [
+    # This codebase documents WHY in comments and reserves docstrings for
+    # contracts that are not obvious from the signature. Requiring one on
+    # every three-line helper would bury the comments that carry the
+    # hard-won reasons - which are the point of this repo.
+    "missing-function-docstring",
+    "missing-class-docstring",
+    "missing-module-docstring",
+    # The monitor must survive a subsystem failing. Filament accounting or
+    # diagnosis raising must never take down fault alerting, so those call
+    # sites catch Exception on purpose and say so in a comment.
+    "broad-exception-caught",
+    # Lazy imports are deliberate: the MCP server pulls in the OpenSCAD
+    # repair machinery only when a repair is actually requested, and the
+    # monitor keeps it off its callback thread entirely.
+    "import-outside-toplevel",
+]
+
+[tool.pylint.design]
+# Raised, not disabled - these should still fire on runaway growth, they
+# just have to accommodate what is already here for good reasons:
+# PrinterStatus mirrors a printer payload (17 fields), and the monitor's
+# inspect() is a state machine that reads worse when split up.
+max-attributes = 20
+max-args = 8
+max-positional-arguments = 8
+max-locals = 25
+max-branches = 20
+max-statements = 65
+
+[tool.bandit]
+# B404/B603/B607: this package shells out on purpose. The printer speaks
+# implicit FTPS with a self-signed cert and no REST, which Python's ftplib
+# handles badly, so printer.py drives curl - and frames.py drives ffmpeg.
+# Every call passes an argument LIST (never shell=True) built from config
+# and printer-supplied filenames, so there is no shell to inject into.
+# Reviewed and accepted rather than silenced blindly.
+skips = ["B404", "B603", "B607"]
+# B101 (assert used) is the entire mechanism of a pytest suite,
+# and the "hardcoded password" in tests/ is an empty string in a
+# config stub. Scan the shipped package, not its tests.
+exclude_dirs = ["tests", ".venv"]

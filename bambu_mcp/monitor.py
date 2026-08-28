@@ -24,10 +24,10 @@ import paho.mqtt.client as mqtt
 from . import diagnose as dg
 from . import filament as fl
 from . import maintenance as mt
-from .config import load_config
+from .config import load_config, setup_logging
 from .models import hms_code
 from .notify import Notifier, Rules
-from .printer import BambuPrinter, PrinterError
+from .printer import BambuPrinter
 
 logger = logging.getLogger(__name__)
 
@@ -268,10 +268,9 @@ class Watcher:
     def _propose_fix(self, d: dict):
         """Search for a parameter change that measurably lints better."""
         try:
-            from pathlib import Path as _P
             from . import repair
             src = d["source"]
-            r = repair.propose(_P(src["source"]), src["params"], self.spec.name)
+            r = repair.propose(Path(src["source"]), src["params"], self.spec.name)
             text = repair.summarise(r, src["params"])
             self.event("repair", improved=bool(r.get("improved")),
                        baseline=r.get("baseline"),
@@ -390,11 +389,7 @@ class Watcher:
 
 def main() -> int:
     cfg = load_config()
-    logging.basicConfig(
-        level=getattr(logging, cfg.log_level.upper(), logging.INFO),
-        format="%(asctime)s - %(levelname)s - %(message)s",
-        handlers=[logging.StreamHandler(sys.stderr)],
-    )
+    setup_logging(cfg)
 
     notifier = Notifier(cfg.ntfy)
     rules = Rules(cfg.rules_path)

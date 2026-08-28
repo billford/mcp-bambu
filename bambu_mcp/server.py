@@ -480,7 +480,6 @@ def handle_diagnose(a: dict) -> list[TextContent]:
 
 
 def handle_repair(a: dict) -> list[TextContent]:
-    from pathlib import Path as _P
     from . import manifest, repair
     spec = config.get(a.get("printer"))
     e = manifest.lookup(config, a["job"])
@@ -490,7 +489,7 @@ def handle_repair(a: dict) -> list[TextContent]:
     if not e.get("params"):
         return _text(f"{e['job']!r} has no recorded parameters, so there is "
                      "nothing to sweep.")
-    r = repair.propose(_P(e["source"]), e["params"], spec.name)
+    r = repair.propose(Path(e["source"]), e["params"], spec.name)
     lines = [repair.summarise(r, e["params"])]
     if r.get("tried"):
         lines.append("\nAll candidates (lower is better):")
@@ -519,7 +518,7 @@ def handle_maintenance(a: dict) -> list[TextContent]:
     rules = mt.load_rules(config.maintenance_path)
     rows = mt.status(led, rules, name)
     if not rows:
-        return _text(f"No maintenance tasks defined (check maintenance.toml).")
+        return _text("No maintenance tasks defined (check maintenance.toml).")
 
     lines = [f"{name}: {led['hours']:.1f} print hours over {led['jobs']} jobs",
              ""]
@@ -557,11 +556,11 @@ def handle_filament(a: dict) -> list[TextContent]:
 
     lines = [f"{spec.name} filament (estimated):"]
     for r in rows:
-        bar = "#" * int(r["remaining_pct"] / 10) + \
+        gauge = "#" * int(r["remaining_pct"] / 10) + \
               "." * (10 - int(r["remaining_pct"] / 10))
         flag = "  <-- LOW" if r["low"] else ""
         lines.append(f"  slot {r['slot']}: {r['type']:6} {r['color']:9} "
-                     f"[{bar}] {r['remaining_pct']:5.1f}%  "
+                     f"[{gauge}] {r['remaining_pct']:5.1f}%  "
                      f"{r['remaining_g']:.0f}g of {r['capacity_g']:.0f}g left"
                      f"{flag}")
     if swapped:

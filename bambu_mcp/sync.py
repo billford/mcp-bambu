@@ -15,7 +15,7 @@ import logging
 import sys
 from datetime import datetime
 
-from .config import load_config
+from .config import load_config, setup_logging
 from .printer import BambuPrinter, PrinterError
 
 logger = logging.getLogger(__name__)
@@ -50,11 +50,7 @@ def sync_printer(spec, cfg) -> int:
 
 def main() -> int:
     cfg = load_config()
-    logging.basicConfig(
-        level=getattr(logging, cfg.log_level.upper(), logging.INFO),
-        format="%(asctime)s - %(levelname)s - %(message)s",
-        handlers=[logging.StreamHandler(sys.stderr)],
-    )
+    setup_logging(cfg)
 
     nas = cfg.nas_path()
     if not nas.is_dir():

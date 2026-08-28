@@ -179,7 +179,7 @@ class BambuPrinter:
                "-u", f"{FTP_USER}:{self.spec.access_code}"] + args
         try:
             return subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout + 30)
+                                  timeout=timeout + 30, check=False)
         except subprocess.TimeoutExpired as e:
             raise PrinterError(
                 f"ftp timeout: {shlex.join(cmd[:6])}...") from e
@@ -225,7 +225,7 @@ class BambuPrinter:
             ["curl", "-s", "-k", "--ftp-pasv", "--connect-timeout", "15",
              "--max-time", "300", "-u", f"{FTP_USER}:{self.spec.access_code}",
              self._url(remote)],
-            capture_output=True, timeout=340)
+            capture_output=True, timeout=340, check=False)
         if r.returncode != 0 or not r.stdout:
             raise PrinterError(f"download failed: {remote}")
         return r.stdout

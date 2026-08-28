@@ -6,3 +6,6 @@ config.toml
 creds.toml
 monitor.log
 sync.log
+.coverage
+htmlcov/
+.pytest_cache/

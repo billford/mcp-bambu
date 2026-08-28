@@ -59,6 +59,9 @@ class BambuConfig:
     allow_control: bool = True
     allow_start_print: bool = True
     log_level: str = "INFO"
+    # Job names are the one thing in the published payload that could identify
+    # what you are making. Everything else is already anonymous.
+    redact_jobs: bool = False
     ntfy: NtfyConfig = field(default_factory=NtfyConfig)
     monitor: MonitorConfig = field(default_factory=MonitorConfig)
     _root: Path = HERE
@@ -121,6 +124,8 @@ def load_config(config_path: Path | None = None) -> BambuConfig:
     cfg.nas = paths.get("nas", "")
     cfg.state_dir = paths.get("state", "")
     cfg.queue = paths.get("queue", "")
+
+    cfg.redact_jobs = data.get("publish", {}).get("redact_jobs", False)
 
     mon = data.get("monitor", {})
     cfg.monitor = MonitorConfig(

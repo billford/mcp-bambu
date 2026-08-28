@@ -9,3 +9,11 @@ sync.log
 .coverage
 htmlcov/
 .pytest_cache/
+
+# Generated dashboard payloads. A pattern rather than file-by-file, so adding a
+# new exporter does not silently start committing its output - and job names
+# never reach the public repo, only the Cloudflare deploy.
+site/data/*
+!site/data/.gitkeep
+publish.err.log
+.wrangler/

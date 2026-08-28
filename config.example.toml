@@ -26,6 +26,13 @@ server  = "https://ntfy.example.com"
 topic   = "printer"
 enabled = true
 
+[publish]
+# The static dashboard is published to a PUBLIC URL. Everything in the payload
+# is anonymous - no IPs, serials, access codes, hostnames or paths - except the
+# job names, which are the names of the things you print. Set this true to
+# leave them out too.
+redact_jobs = false
+
 [monitor]
 # "Quiet" has meant "broken" on this fleet more than once, so silence alerts.
 stale_after_seconds = 900

@@ -50,6 +50,7 @@ class Watcher:
         self.statefile = Path(cfg.state_dir).expanduser() / f"{spec.name}.json"
         self.state = self._load_state()
         self.last_msg = 0.0
+        self.last_snapshot = 0.0
 
     # ---------------------------------------------------------------- state
 
@@ -62,6 +63,69 @@ class Watcher:
     def _save_state(self):
         self.statefile.parent.mkdir(parents=True, exist_ok=True)
         self.statefile.write_text(json.dumps(self.state, indent=2))
+
+    # ------------------------------------------------------------ snapshot
+
+    # The state file holds only what delta detection needs - hms, gcode_state,
+    # print_error. Nothing that a dashboard wants (temperatures, progress, AMS
+    # trays) ever reached disk, so a reader had no way to show a printer's
+    # CURRENT condition without opening a second MQTT connection - and a second
+    # client makes both machines return empty reports with no error at all.
+    # So the monitor, which already owns the only connection, writes it down.
+    SNAPSHOT_EVERY_SECONDS = 20
+
+    def snapshot_path(self) -> Path:
+        return Path(self.cfg.state_dir).expanduser() / f"snapshot-{self.spec.name}.json"
+
+    def write_snapshot(self, p: dict, force: bool = False):
+        """Persist the fields a dashboard needs, throttled.
+
+        Reports arrive several times a second while printing; writing each one
+        would hammer the NAS for no benefit. A state change forces a write so
+        the transition is never missed.
+        """
+        if not self.cfg.state_dir:
+            return
+        now_s = time.time()
+        if not force and now_s - self.last_snapshot < self.SNAPSHOT_EVERY_SECONDS:
+            return
+        self.last_snapshot = now_s
+
+        # Merge into the previous snapshot: the printer sends a full dump on
+        # request and thin DELTAS afterwards, so a report carrying only
+        # nozzle_temper must not blank the progress that arrived a second ago.
+        try:
+            prev = json.loads(self.snapshot_path().read_text())
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            prev = {}
+
+        keep = ("gcode_state", "subtask_name", "gcode_file", "mc_percent",
+                "mc_remaining_time", "layer_num", "total_layer_num",
+                "nozzle_temper", "nozzle_target_temper", "bed_temper",
+                "bed_target_temper", "chamber_temper", "job_id", "lan_task_id",
+                "print_error", "wifi_signal")
+        fields = dict(prev.get("fields") or {})
+        for k in keep:
+            if k in p:
+                fields[k] = p[k]
+
+        trays = fl.trays_from_report(p)
+        snap = {
+            "printer": self.spec.name,
+            "vendor": "bambu",
+            "ts": now().isoformat(),
+            "fields": fields,
+            # Only overwrite trays when this report actually carried them.
+            "trays": [{"key": t["_key"], "type": t.get("tray_type") or "",
+                       "colour": t.get("tray_color") or "",
+                       "remain": t.get("remain", -1)}
+                      for t in trays] if trays else (prev.get("trays") or []),
+        }
+        try:
+            self.snapshot_path().parent.mkdir(parents=True, exist_ok=True)
+            self.snapshot_path().write_text(json.dumps(snap, indent=2))
+        except OSError as e:                      # NAS unmounted, disk full
+            logger.warning("%s: cannot write snapshot: %s", self.spec.name, e)
 
     def event(self, kind: str, **detail):
         rec = {"ts": now().isoformat(), "printer": self.spec.name,
@@ -382,6 +446,8 @@ class Watcher:
                                  daemon=True).start()
             self.state["gcode_state"] = gs
             changed = True
+
+        self.write_snapshot(p, force=changed)
 
         if changed:
             self._save_state()

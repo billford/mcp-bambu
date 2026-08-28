@@ -80,6 +80,39 @@ subprocess warnings are accepted because the calls pass argument *lists* and
 never touch a shell, and the two `# nosec B310` markers point at the scheme
 guard in `Notifier._request()` that bandit cannot see from the call site.
 
+## The dashboard
+
+A static page, published to Cloudflare Pages. There is no server and no API:
+`publish.py` reads what the monitor already wrote and exports
+`site/data/*.json`; `site/index.html` fetches them.
+
+```sh
+python -m bambu_mcp.publish     # export only
+./run_and_publish.sh            # export, then wrangler pages deploy
+```
+
+**Freshness is the whole problem with a static page.** It is a snapshot, and a
+stale one is indistinguishable from a calm fleet - which is this repo's oldest
+lesson. So there are two guards, deliberately overlapping:
+
+* `run_and_publish.sh` turns a failed export or a failed deploy into an ntfy
+  alert. Neither step can report its own death, and Cloudflare will happily
+  keep serving the last good build forever.
+* Every payload is stamped, and **the page computes its own age in the
+  browser**. A JSON file cannot know how long it has been sitting there; only
+  the viewer's clock can tell a fresh deploy from a fossil. So the page says so
+  even if the publisher never runs again.
+
+Cadence is a parameter: fast while anything is printing, slow when the fleet is
+idle. `any_active` in the payload exists for a wrapper to decide that. See
+`com.billfordx.bambu-publish.plist.example` - an example, not an installed job.
+
+**What is published.** No IPs, serials, access codes, hostnames or filesystem
+paths - the payload is built to carry none of them, and a test asserts it.
+Job names DO appear, because they are what a dashboard is for; set
+`redact_jobs = true` under `[publish]` to leave them out. Generated payloads are
+gitignored, so they reach Cloudflare and never the repo.
+
 ## Findings that cost real time — do not re-derive them
 
 1. **The printers' own `.log` files are encrypted.** Only Bambu support can

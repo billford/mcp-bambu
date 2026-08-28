@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  EXAMPLE ONLY - nothing installs this. Copy to
+  ~/Library/LaunchAgents/com.billfordx.bambu-publish.plist, fix the paths, then
+  `launchctl bootstrap gui/$(id -u) <path>`.
+
+  CADENCE. A pool can be sampled twice a day; a printer mid-job cannot - the
+  interesting states last minutes, and a dashboard half an hour behind during a
+  print is decoration. But polling every two minutes around the clock burns a
+  wrangler deploy every two minutes to republish an idle fleet.
+
+  StartInterval below is the SLOW cadence (30 min), which is what
+  freshness.PUBLISH_STALE_MINUTES (75) is set to tolerate - one missed run does
+  not cry wolf. To go faster while something is actually printing, have a
+  wrapper read `any_active` out of site/data/fleet.json and re-run
+  run_and_publish.sh on a short loop while it is true; the field exists for
+  exactly that, and publish.py documents both constants.
+
+  Deliberately NOT RunAtLoad: a login-time deploy races the NAS mount, and an
+  export that cannot read the state directory publishes an empty fleet over a
+  good one.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.billfordx.bambu-publish</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/YOU/Projects/mcp-bambu/run_and_publish.sh</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/YOU/Projects/mcp-bambu</string>
+    <key>StartInterval</key>
+    <integer>1800</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/dev/null</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/YOU/Projects/mcp-bambu/publish.err.log</string>
+</dict>
+</plist>

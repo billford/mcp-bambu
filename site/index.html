@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Printer Fleet</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page:      #101315;
+    --surface:   #191d20;
+    --surface-2: #21262a;
+    --line:      #2c3338;
+    --text:      #eef2f4;
+    --text-2:    #a8b4bc;
+    --muted:     #74838d;
+    --accent:    #4fc5d4;
+    --ok:        #58c98e;
+    --warn:      #e0ac5e;
+    --crit:      #ef7f77;
+    --urgent:    #ff5f52;
+  }
+  /* Deliberately single-theme: this lives on a mounted screen in a workshop,
+     where a page that turns white at 6am is a page nobody can read. */
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page);
+    color: var(--text);
+    font: 16px/1.5 ui-sans-serif, -apple-system, "SF Pro Text", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: max(18px, env(safe-area-inset-top)) 20px 40px;
+  }
+
+  header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap;
+    padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  }
+  h1 { font-size: 1.45rem; margin: 0; letter-spacing: -.01em; font-weight: 650; }
+  .stamp { font: 500 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); }
+
+  /* ---- freshness: the whole point of a static page ---- */
+  #freshness {
+    display: none; margin-top: 14px; padding: 14px 18px; border-radius: 10px;
+    font-weight: 600; font-size: 1.02rem;
+  }
+  #freshness.show { display: block; }
+  #freshness.aging { background: #33260f; color: var(--warn); border: 1px solid #5a441c; }
+  #freshness.stale { background: #3a1512; color: var(--crit); border: 1px solid #6b2823; }
+
+  /* ---- alerts ---- */
+  #alerts { display: none; margin-top: 14px; }
+  #alerts.show { display: grid; gap: 8px; }
+  .alert {
+    padding: 13px 16px; border-radius: 9px; background: var(--surface-2);
+    border-left: 4px solid var(--muted); font-size: 1rem;
+  }
+  .alert .t { font-weight: 620; }
+  .alert .n { color: var(--text-2); font-size: .92rem; margin-top: 3px; }
+  .alert.urgent  { border-left-color: var(--urgent); background: #3a1512; }
+  .alert.high    { border-left-color: var(--crit); }
+  .alert.default { border-left-color: var(--warn); }
+  .alert.low     { border-left-color: var(--muted); }
+
+  /* ---- printer cards ---- */
+  .fleet {
+    display: grid; gap: 16px; margin-top: 20px;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 13px; padding: 20px;
+  }
+  .card.stale { opacity: .55; }
+  .card-head { display: flex; align-items: center; gap: 12px; }
+  .name { font-size: 1.28rem; font-weight: 680; letter-spacing: -.01em; }
+  .pill {
+    margin-left: auto; padding: 5px 12px; border-radius: 999px;
+    font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .07em;
+    text-transform: uppercase; background: var(--surface-2); color: var(--text-2);
+  }
+  .pill.running  { background: #10333a; color: var(--accent); }
+  .pill.finished { background: #122e24; color: var(--ok); }
+  .pill.failed   { background: #3a1512; color: var(--crit); }
+  .pill.paused   { background: #33260f; color: var(--warn); }
+  .pill.idle     { background: var(--surface-2); color: var(--text-2); }
+
+  .job { margin-top: 14px; font-size: 1.02rem; color: var(--text-2);
+         overflow-wrap: anywhere; }
+  .bar { height: 10px; border-radius: 999px; background: var(--surface-2);
+         margin-top: 10px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .sub { margin-top: 7px; font: 500 13px/1.4 ui-monospace, Menlo, monospace;
+         color: var(--muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+          margin-top: 16px; }
+  .stat { background: var(--surface-2); border-radius: 9px; padding: 11px 12px; }
+  .stat .k { font: 600 10.5px/1 ui-monospace, Menlo, monospace;
+             letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { font-size: 1.16rem; font-weight: 640; margin-top: 5px;
+             font-variant-numeric: tabular-nums; }
+  .stat .v.none { color: var(--muted); font-size: .93rem; font-weight: 500; }
+
+  .trays { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+  .tray { display: flex; align-items: center; gap: 8px; padding: 7px 11px 7px 8px;
+          background: var(--surface-2); border-radius: 8px; }
+  .swatch { width: 20px; height: 20px; border-radius: 5px; flex: none;
+            border: 1px solid rgba(255,255,255,.22); }
+  .tray .lbl { font: 640 12.5px/1 ui-monospace, Menlo, monospace; }
+  .tray .pct { font-size: 12.5px; color: var(--text-2);
+               font-variant-numeric: tabular-nums; }
+  .tray .est { font: 600 9.5px/1 ui-monospace, Menlo, monospace; color: var(--warn);
+               border: 1px solid var(--warn); border-radius: 3px; padding: 2px 4px; }
+  .tray.low .pct { color: var(--crit); font-weight: 640; }
+
+  .flag { margin-top: 14px; padding: 11px 13px; border-radius: 8px;
+          background: #33260f; color: var(--warn); font-size: .93rem;
+          border: 1px solid #5a441c; }
+  .maint { margin-top: 13px; font-size: .93rem; color: var(--text-2); }
+  .maint b { color: var(--warn); font-weight: 640; }
+  footer { margin-top: 30px; color: var(--muted); font-size: 12.5px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Printer Fleet</h1>
+  <div class="stamp" id="stamp">loading…</div>
+</header>
+
+<div id="freshness"></div>
+<div id="alerts"></div>
+<div class="fleet" id="fleet"></div>
+
+<footer id="footer"></footer>
+
+<script>
+// A static page cannot know how old it is from the inside. The payload stamps
+// generated_at; only the BROWSER's clock can tell a fresh deploy from a fossil
+// that Cloudflare is still happily serving. This is the check that stops a
+// dead pipeline looking exactly like a calm workshop.
+const POLL_MS = 30000;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function describe(sec) {
+  if (sec == null) return 'an unknown time';
+  if (sec < 90) return Math.round(sec) + 's';
+  if (sec < 5400) return Math.round(sec / 60) + ' min';
+  if (sec < 172800) return Math.round(sec / 3600) + 'h';
+  return Math.round(sec / 86400) + ' days';
+}
+
+function renderFreshness(payload) {
+  const el = $('freshness');
+  const gen = Date.parse(payload.generated_at);
+  if (isNaN(gen)) { el.className = 'show stale';
+    el.textContent = 'This page has no publish timestamp — treat it as stale.'; return; }
+  const age = (Date.now() - gen) / 1000;
+  const limit = (payload.freshness && payload.freshness.stale_after_seconds) || 4500;
+  if (age > limit) {
+    el.className = 'show stale';
+    el.textContent = 'STALE — this page was published ' + describe(age)
+      + ' ago. The publisher or the deploy has stopped; what follows is a snapshot, not the fleet.';
+  } else if (age > limit / 2) {
+    el.className = 'show aging';
+    el.textContent = 'Published ' + describe(age) + ' ago — later than expected.';
+  } else {
+    el.className = '';
+  }
+  $('stamp').textContent = 'published ' + describe(age) + ' ago';
+}
+
+function renderAlerts(alerts) {
+  const el = $('alerts');
+  if (!alerts || !alerts.length) { el.className = ''; el.innerHTML = ''; return; }
+  el.className = 'show';
+  el.innerHTML = alerts.map(a =>
+    '<div class="alert ' + esc(a.priority) + '"><div class="t">' + esc(a.text) + '</div>'
+    + (a.note ? '<div class="n">' + esc(a.note) + '</div>' : '') + '</div>').join('');
+}
+
+function tempStat(label, t) {
+  if (!t || t.value == null) return stat(label, null);
+  const target = t.target ? ' / ' + Math.round(t.target) : '';
+  return '<div class="stat"><div class="k">' + esc(label) + '</div><div class="v">'
+    + Math.round(t.value) + target + '°</div></div>';
+}
+function stat(label, value) {
+  return '<div class="stat"><div class="k">' + esc(label) + '</div>'
+    + '<div class="v' + (value == null ? ' none' : '') + '">'
+    + (value == null ? '—' : esc(value)) + '</div></div>';
+}
+
+function renderTrays(materials) {
+  if (!materials || !materials.length) return '';
+  return '<div class="trays">' + materials.map(m => {
+    // An ESTIMATE and a measurement must never look alike: the P1S never
+    // decrements its own figure, so its percentage is inferred from what the
+    // slicer said each job would use. Showing both plainly is how a spool
+    // runs out mid-print.
+    const est = m.remain_source === 'estimate'
+      ? '<span class="est" title="estimated from slicer figures">EST</span>' : '';
+    const pct = m.remain_pct == null ? '—' : Math.round(m.remain_pct) + '%';
+    return '<div class="tray' + (m.low ? ' low' : '') + '">'
+      + '<span class="swatch" style="background:' + esc(m.colour || '#555') + '"></span>'
+      + '<span class="lbl">' + esc(m.key) + '</span>'
+      + '<span class="pct">' + esc(m.type) + ' ' + pct + '</span>' + est + '</div>';
+  }).join('') + '</div>';
+}
+
+function renderCard(p) {
+  const j = p.job || {};
+  const stale = p.telemetry && p.telemetry.stale;
+  const parts = ['<div class="card' + (stale ? ' stale' : '') + '">'];
+
+  parts.push('<div class="card-head"><span class="name">' + esc(p.id) + '</span>'
+    + '<span class="pill ' + esc(p.state) + '">' + esc(p.state) + '</span></div>');
+
+  if (j.name) parts.push('<div class="job">' + esc(j.name) + '</div>');
+  if (j.progress != null) {
+    parts.push('<div class="bar"><i style="width:' + Math.max(0, Math.min(100, j.progress)) + '%"></i></div>');
+    const bits = [Math.round(j.progress) + '%'];
+    if (j.layer != null && j.total_layers) bits.push('layer ' + j.layer + '/' + j.total_layers);
+    if (j.remaining_min) bits.push('~' + j.remaining_min + ' min left');
+    parts.push('<div class="sub">' + esc(bits.join('  ·  ')) + '</div>');
+  }
+
+  const ch = (p.temps && p.temps.chamber) || {};
+  parts.push('<div class="grid">'
+    + tempStat('nozzle', p.temps && p.temps.nozzle)
+    + tempStat('bed', p.temps && p.temps.bed)
+    // Never a zero: the P1S pins chamber at a constant 5 and the H2D omits it
+    // entirely, so a plotted value would be fiction on both machines.
+    + (ch.reported ? tempStat('chamber', ch)
+        : '<div class="stat"><div class="k">chamber</div><div class="v none">'
+          + esc(ch.reason || 'not reported') + '</div></div>')
+    + '</div>');
+
+  parts.push(renderTrays(p.materials));
+
+  if (stale) parts.push('<div class="flag">No telemetry for '
+    + esc((p.telemetry && p.telemetry.describe) || 'an unknown time')
+    + ' — this card is a memory, not a reading.</div>');
+
+  if (p.finish_unverified) parts.push('<div class="flag">Last completion unverified: '
+    + esc(p.finish_unverified.reason || 'no corroborating evidence')
+    + '. FINISH is the printer’s opinion, not proof.</div>');
+
+  const due = (p.maintenance || []).filter(t => t.due);
+  if (due.length) parts.push('<div class="maint"><b>Maintenance due:</b> '
+    + esc(due.map(t => t.task).join(', ')) + '</div>');
+
+  parts.push('</div>');
+  return parts.join('');
+}
+
+async function load() {
+  try {
+    const res = await fetch('data/fleet.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const payload = await res.json();
+    renderFreshness(payload);
+    renderAlerts(payload.alerts);
+    // Config-driven: printers come from the payload, so a third machine
+    // appears here with no change to this file.
+    $('fleet').innerHTML = (payload.printers || []).map(renderCard).join('');
+    $('footer').textContent = payload.printers.length + ' printers · published '
+      + new Date(payload.generated_at).toLocaleString();
+  } catch (e) {
+    $('freshness').className = 'show stale';
+    $('freshness').textContent = 'Could not load fleet data (' + e.message
+      + '). The page is showing nothing rather than something wrong.';
+  }
+}
+
+load();
+setInterval(load, POLL_MS);
+</script>
+</body>
+</html>

@@ -545,8 +545,7 @@ def handle_filament(a: dict) -> list[TextContent]:
     spec = config.get(a.get("printer"))
     p = BambuPrinter(spec)
     rep = p.get_report()
-    trays = [tr for unit in (rep.get("ams") or {}).get("ams", [])
-             for tr in unit.get("tray", [])]
+    trays = fl.trays_from_report(rep)
 
     led = fl.load_ledger(config, spec.name)
     swapped = fl.sync_slots(led, trays)

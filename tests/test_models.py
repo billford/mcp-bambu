@@ -42,6 +42,6 @@ def test_ams_slots_parsed_and_missing_rfid_is_unknown():
             {"id": "1", "tray_type": "PETG", "tray_color": "FFFFFFFF", "remain": -1},
         ]}]},
     })
-    assert [x.slot for x in s.ams] == [1, 2]
+    assert [x.slot for x in s.ams] == ["A1", "A2"]
     assert s.ams[0].remain == 80
     assert s.ams[1].remain == -1

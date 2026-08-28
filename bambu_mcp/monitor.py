@@ -115,8 +115,7 @@ class Watcher:
         missing 3mf is not worth losing fault alerting over.
         """
         try:
-            trays = [tr for unit in (report.get("ams") or {}).get("ams", [])
-                     for tr in unit.get("tray", [])]
+            trays = fl.trays_from_report(report)
             if not trays:
                 return
             led = fl.load_ledger(self.cfg, self.spec.name)
@@ -135,7 +134,7 @@ class Watcher:
             fl.save_ledger(self.cfg, self.spec.name, led)
 
             for c in charged:
-                self.event("filament_used", slot=int(c["slot"]),
+                self.event("filament_used", slot=c["slot"],
                            grams=round(c["grams"], 2), color=c["color"])
 
             for row in fl.report(led):

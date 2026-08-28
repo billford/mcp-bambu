@@ -61,6 +61,81 @@ def norm_colour(c: str) -> str:
     return (c or "").lstrip("#").upper()[:8]
 
 
+# ------------------------------------------------------------- AMS keying
+
+AMS_UNIT_LABELS = "ABCDEFGH"
+
+
+def slot_key(unit: int, tray_id) -> str:
+    """Ledger key for one AMS tray: A1..A4 for the first unit, B1..B4 for the
+    second.
+
+    Lettered rather than numbered 1-8 because Bambu's own fault strings say
+    "AMS A" - so the label on the dashboard is the label on the printer's
+    screen, and nobody has to translate between them.
+    """
+    try:
+        n = int(tray_id) + 1
+    except (TypeError, ValueError):
+        return ""
+    label = AMS_UNIT_LABELS[unit] if 0 <= unit < len(AMS_UNIT_LABELS) else str(unit)
+    return f"{label}{n}"
+
+
+def trays_from_report(rep: dict) -> list[dict]:
+    """Every AMS tray in a report, each tagged with the ledger key it owns.
+
+    THE UNIT INDEX MUST SURVIVE THIS FLATTENING. Both AMS units number their
+    trays 0-3, so flattening on tray id alone gave the H2D's eight trays only
+    four keys. The two units then overwrote each other on every sync, which
+    reset used_g to zero and reported a spool swap that never happened.
+    """
+    out = []
+    for pos, unit in enumerate((rep.get("ams") or {}).get("ams") or []):
+        try:
+            idx = int(unit.get("id", pos))
+        except (TypeError, ValueError):
+            idx = pos
+        for tray in unit.get("tray", []) or []:
+            key = slot_key(idx, tray.get("id", 0))
+            if key:
+                out.append({**tray, "_key": key})
+    return out
+
+
+def tray_key(tray: dict) -> str:
+    """The key a tray belongs to.
+
+    Falls back to unit A when the tray was not tagged by trays_from_report - a
+    machine with one AMS is unit A, which is what a bare tray implies.
+    """
+    return tray.get("_key") or slot_key(0, tray.get("id", 0))
+
+
+def _sort_key(key: str):
+    m = re.match(r"([A-Z]*)(\d+)$", key)
+    return (m.group(1), int(m.group(2))) if m else (key, 0)
+
+
+def migrate_ledger(led: dict) -> bool:
+    """Rename pre-unit numeric keys ("1".."4") to unit-qualified ones ("A1"..).
+
+    A ledger written before the unit index was tracked can only have come from
+    a single-AMS machine, so unit A is its correct home. Returns whether
+    anything moved. Idempotent, and it never clobbers an existing key.
+    """
+    slots = led.get("slots") or {}
+    moved = False
+    for old in [k for k in slots if k.isdigit()]:
+        new = slot_key(0, int(old) - 1)
+        value = slots.pop(old)
+        if new and new not in slots:
+            slots[new] = value
+            moved = True
+    led["slots"] = slots
+    return moved
+
+
 # -------------------------------------------------------------- the ledger
 
 def ledger_path(cfg, printer: str) -> Path:
@@ -70,9 +145,14 @@ def ledger_path(cfg, printer: str) -> Path:
 def load_ledger(cfg, printer: str) -> dict:
     p = ledger_path(cfg, printer)
     try:
-        return json.loads(p.read_text())
+        led = json.loads(p.read_text())
     except (FileNotFoundError, json.JSONDecodeError):
         return {"slots": {}}
+    # Migrate on read so an old ledger fixes itself the first time anything
+    # touches it, rather than needing a script somebody has to remember to run.
+    if migrate_ledger(led):
+        logger.info("%s: ledger migrated to unit-qualified AMS keys", printer)
+    return led
 
 
 def save_ledger(cfg, printer: str, led: dict) -> None:
@@ -90,9 +170,8 @@ def sync_slots(led: dict, trays: list[dict]) -> list[str]:
     """
     changed = []
     for tray in trays:
-        try:
-            slot = str(int(tray.get("id", 0)) + 1)
-        except (TypeError, ValueError):
+        slot = tray_key(tray)
+        if not slot:
             continue
         colour = norm_colour(tray.get("tray_color"))
         ftype = tray.get("tray_type") or ""
@@ -121,9 +200,8 @@ def apply_job(led: dict, slice_info: dict, trays: list[dict]) -> list[dict]:
     """Charge a finished job's filament to the slots that supplied it."""
     by_colour = {}
     for tray in trays:
-        try:
-            slot = str(int(tray.get("id", 0)) + 1)
-        except (TypeError, ValueError):
+        slot = tray_key(tray)
+        if not slot:
             continue
         by_colour.setdefault(norm_colour(tray.get("tray_color")), slot)
 
@@ -144,13 +222,13 @@ def apply_job(led: dict, slice_info: dict, trays: list[dict]) -> list[dict]:
 
 def report(led: dict) -> list[dict]:
     rows = []
-    for slot in sorted(led.get("slots", {}), key=lambda s: int(s)):
+    for slot in sorted(led.get("slots", {}), key=_sort_key):
         s = led["slots"][slot]
         cap = s.get("capacity_g") or DEFAULT_CAPACITY_G
         used = s.get("used_g", 0.0)
         left = max(0.0, cap - used)
         rows.append({
-            "slot": int(slot), "type": s.get("type", ""),
+            "slot": slot, "type": s.get("type", ""),
             "color": s.get("color", ""), "used_g": round(used, 1),
             "capacity_g": cap, "remaining_g": round(left, 1),
             "remaining_pct": round(100 * left / cap, 1) if cap else 0.0,

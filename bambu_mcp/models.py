@@ -7,6 +7,8 @@ worth surfacing and leave the rest alone.
 
 from dataclasses import dataclass, field
 
+from . import filament
+
 # gcode_state values seen in the wild
 IDLE_STATES = {"IDLE", "FINISH", "FAILED"}
 
@@ -27,7 +29,10 @@ def hms_code(entry: dict) -> tuple[str, str]:
 
 @dataclass
 class AMSSlot:
-    slot: int
+    # "A1".."A4" for the first AMS, "B1".. for the second. NOT a bare number:
+    # the H2D has two units that both number their trays 0-3, so "slot 1" named
+    # two different spools and the display listed 1,2,3,4 twice.
+    slot: str
     material: str = ""
     colour: str = ""
     remain: int = -1     # percent, -1 when the spool has no RFID tag
@@ -79,20 +84,15 @@ class PrinterStatus:
             code, url = hms_code(entry)
             s.faults.append({"code": code, "url": url})
 
-        ams = (p.get("ams") or {}).get("ams") or []
-        for unit in ams:
-            for tray in unit.get("tray", []) or []:
-                try:
-                    idx = int(tray.get("id", 0))
-                except (TypeError, ValueError):
-                    idx = 0
-                remain = tray.get("remain", -1)
-                s.ams.append(AMSSlot(
-                    slot=idx + 1,
-                    material=tray.get("tray_type", "") or "",
-                    colour=tray.get("tray_color", "") or "",
-                    remain=int(remain) if remain is not None else -1,
-                ))
+        # Keyed by UNIT and tray, never tray alone - see AMSSlot.slot.
+        for tray in filament.trays_from_report(p):
+            remain = tray.get("remain", -1)
+            s.ams.append(AMSSlot(
+                slot=tray["_key"],
+                material=tray.get("tray_type", "") or "",
+                colour=tray.get("tray_color", "") or "",
+                remain=int(remain) if remain is not None else -1,
+            ))
         return s
 
     def summary(self) -> str:

@@ -1,0 +1,45 @@
+# One config for the whole Bambu stack: MCP server, monitor daemon, media sync.
+#
+# Copy to config.toml and fill in. Access codes are NOT here - they live in
+# creds.toml, which is 0600 and gitignored. See creds.example.toml.
+
+[server]
+default_printer = "P1S"
+creds_file = "creds.toml"
+allow_control = true      # pause / resume / stop / light
+allow_start_print = true  # starting a job additionally requires confirm=true
+log_level = "INFO"
+
+[paths]
+# Event history, filament ledgers and print manifests live here. Anywhere the
+# machine can write; a NAS keeps them beside the timelapses.
+nas   = "/Volumes/YourNAS/3D Print Logs"
+state = "/Volumes/YourNAS/3D Print Logs/_state"
+# Drop sliced .3mf files here and `python -m bambu_mcp.push` mirrors them to
+# every printer's SD card. Printers cannot mount a share, so this is the
+# closest thing to one.
+queue = "~/3D Projects/_print-queue"
+
+[ntfy]
+# Push notifications. Any ntfy server, self-hosted or ntfy.sh.
+server  = "https://ntfy.example.com"
+topic   = "printer"
+enabled = true
+
+[monitor]
+# "Quiet" has meant "broken" on this fleet more than once, so silence alerts.
+stale_after_seconds = 900
+rules_file = "alert_rules.toml"
+
+# One block per machine. `serial` is the MQTT topic - device/<serial>/report -
+# so it must be exact. Both values are on the printer's screen under
+# Settings -> Network (or WLAN), the same page as the access code.
+[[printers]]
+name   = "P1S"
+host   = "192.168.1.10"
+serial = "00X00X000000000"
+
+[[printers]]
+name   = "H2D"
+host   = "192.168.1.11"
+serial = "00X00X000000000"

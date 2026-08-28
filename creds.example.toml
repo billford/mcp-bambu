@@ -1,0 +1,16 @@
+# Copy to creds.toml and chmod 600. Gitignored - never commit the real one.
+#
+# The access code is on the printer's screen: Settings -> Network (or WLAN).
+# It is only shown in LAN Only mode on machines that require it - the H2D
+# will not display one until LAN Only is enabled.
+
+[P1S]
+access_code = "00000000"
+
+[H2D]
+access_code = "00000000"
+
+# Optional: only if your ntfy server requires auth.
+# [ntfy]
+# user = ""
+# password = ""

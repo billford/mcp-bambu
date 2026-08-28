@@ -1,7 +1,14 @@
 # mcp-bambu
 
-One project for everything Bambu: an MCP server, an always-on monitor daemon,
-and media sync. Three entry points, one config, one set of credentials.
+Local-network tooling for a small fleet of Bambu Lab 3D printers: an MCP server
+so Claude Code can see and drive the machines, an always-on monitor that turns
+the MQTT telemetry stream into alerts and a durable event log, and a media sync.
+No cloud dependency — everything talks to the printers directly over the LAN.
+
+It exists because the printers are poor witnesses to their own failures. A P1S
+will report `FINISH` on a print that produced a six-hour bird's nest, its own
+logs are encrypted, and the only usable record of what actually happened is the
+live MQTT stream — which nothing keeps unless you keep it.
 
 | entry point | run as | what it does |
 |---|---|---|
@@ -10,25 +17,77 @@ and media sync. Three entry points, one config, one set of credentials.
 | `bambu_mcp.sync` | launchd, hourly | pulls timelapses to the NAS |
 | `bambu_mcp.export` | by hand | render + lint + record a model (see below) |
 
-## Two findings that cost real time — do not re-derive them
+Three entry points, one config, one set of credentials.
 
-1. **The printers' own `.log` files are encrypted.** Only Bambu support can
-   read them. Shipping them anywhere is pointless; the live MQTT report stream
-   is the only usable local fault source.
-2. **MQTT (8883), FTPS (990) and the camera (6000) all work in CLOUD mode** on
-   the P1S. LAN Only is *not* required — but the H2D will not display an access
-   code outside LAN Only, which is the real reason to convert it.
+## Requirements
 
-## Configuration
+- Python 3.11+
+- A Bambu Lab printer reachable on the LAN, and its **access code**
+  (printer screen → Settings → Network/WLAN)
+- Optional: an [ntfy](https://ntfy.sh) server for push notifications
+- Optional, for `bambu_mcp.export`: OpenSCAD and `print-lint`
 
-`config.toml` holds printers, paths and ntfy. `creds.toml` (0600, gitignored)
-holds access codes and the ntfy password. Adding a printer is one `[[printers]]`
-block plus its access code, and it joins all three entry points automatically.
+## Install
+
+```sh
+git clone <this repo> && cd mcp-bambu
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .
+```
+
+The editable install is not optional — see the first gotcha below.
+
+## Configure
+
+```sh
+cp config.example.toml config.toml     # printers, paths, ntfy
+cp creds.example.toml  creds.toml      # access codes
+chmod 600 creds.toml
+```
+
+Both real files are gitignored. `config.toml` holds printers, paths and ntfy;
+`creds.toml` holds access codes and the ntfy password. Adding a printer is one
+`[[printers]]` block plus its access code, and it joins all three entry points
+automatically.
+
+`serial` must be exact — it *is* the MQTT topic (`device/<serial>/report`).
+Both it and the IP are on the same screen as the access code.
 
 Alert routing lives in `alert_rules.toml`, re-read on every event so edits need
 no restart. A missing or corrupt rules file **fails open** — everything alerts —
 because on this fleet quiet has meant broken. Maintenance rules deliberately
 fail *quiet*: a missed reminder is an inconvenience, a missed fault is not.
+
+## Run
+
+```sh
+python -m bambu_mcp.monitor          # foreground; run under launchd in anger
+python -m bambu_mcp.server           # registered as an MCP server in Claude Code
+pytest tests/
+```
+
+## Findings that cost real time — do not re-derive them
+
+1. **The printers' own `.log` files are encrypted.** Only Bambu support can
+   read them. Shipping them anywhere is pointless; the live MQTT report stream
+   is the only usable local fault source.
+2. **MQTT (8883), FTPS (990) and the camera (6000) all work in CLOUD mode** on
+   the P1S. LAN Only is *not* required for monitoring — but the H2D will not
+   display an access code outside LAN Only, which is the real reason to convert
+   it. Note the cost: LAN Only ends Bambu Handy, which is cloud-only.
+3. **Reads work; starting a print may not.** A `project_file` command was
+   refused by a cloud-mode P1S with `HMS_0500_0500_0001_0007` — *"MQTT Command
+   verification failed"* — while `system/ledctrl` succeeded over the same
+   connection seconds later. Monitoring is unaffected.
+4. **Undocumented HMS codes are in a table on your own disk.** The public wiki
+   404s on some of them. Bambu Studio caches the real per-model table at
+   `~/Library/Application Support/BambuStudio/hms/hms_en_<model>.json`
+   (`01P` = P1S). Search it for the code with the underscores stripped.
+5. **One MQTT client per printer.** Several short-lived connections opened a few
+   seconds apart made both machines return *empty reports* — no error, no
+   refusal, no log line. A second collector does not fail loudly, it silently
+   returns nothing. Read this project's event log instead of opening a second
+   connection.
 
 ## The export wrapper
 
@@ -68,9 +127,35 @@ thread would stall telemetry for minutes and trip the staleness alert.
   reports a cheerful "Connected" for a server the session cannot start.
 - **The P1S never decrements filament remaining.** `remain` is -1 on every
   slot, tagged or not. Hence `filament.py`, which bills each finished job from
-  the slicer's own figures.
-- **`subtask_name` is empty at FINISH.** The job name only appears during
-  SLICING/PREPARE, so the monitor caches the last one it saw — without that,
-  no finished print could ever be charged.
+  the slicer's own figures. The H2D *does* report it, so the same field carries
+  two different confidence levels depending on the machine.
+- **AMS trays are keyed by unit *and* tray, never tray alone.** Both AMS units
+  number their trays 0-3, so flattening on tray id gave the H2D's eight trays
+  four ledger keys — the units overwrote each other on every sync, zeroing
+  `used_g` and reporting spool swaps that never happened. Keys are `A1..A4` /
+  `B1..B4`, lettered because Bambu's own fault strings say "AMS A". Old numeric
+  ledgers migrate on read.
+- **`chamber_temper` is not a sensor on the P1S.** It stayed pinned at exactly
+  5 through a 180 °C swing while nozzle and bed tracked normally. The H2D omits
+  the key entirely. One machine lies, the other is silent — do not default it
+  to zero and plot it.
+- **`subtask_name` is empty at FINISH,** and is often the *slicer profile*
+  rather than the model (`0.16mm layer, 2 walls, 10% infill`). The job name
+  only appears during SLICING/PREPARE, so the monitor caches the last one it
+  saw — without that, no finished print could ever be charged.
 - **SD card filenames contain spaces and commas.** Parse FTP listings with
   `split(maxsplit=8)` and percent-encode URLs, or files silently vanish.
+- **Timelapse is a slicer setting and does not persist across projects.** With
+  it off there is no independent check on a completion at all, which matters
+  given the P1S will report `FINISH` on a failure. The monitor fires
+  `finish_unverified` when a print ends with no recent timelapse.
+
+## Tested on
+
+A Bambu Lab P1S and an H2D, on macOS, with launchd running the monitor and the
+sync. Nothing here is macOS-specific except the launchd plists and the Bambu
+Studio cache paths; the rest is plain Python over MQTT and FTPS.
+
+This is personal tooling for one small fleet, published because the findings
+above were expensive to arrive at and are hard to find written down anywhere
+else. It is not a product and carries no support promise.
